@@ -28,6 +28,21 @@ export interface NaiMetadataParams {
 /** NAIS3가 PNG 청크·payload_json에 따로 남기는 로컬 메타데이터 */
 export interface LocalMetadataParams {
   promptParts?: ImageMetadata['promptParts']
+  variables?: ImageMetadata['variables']
+}
+
+/** Rolled prompt variables from the local metadata chunk (ignores anything malformed). */
+function validVariables(value: unknown): ImageMetadata['variables'] {
+  if (!Array.isArray(value)) return undefined
+  const variables = value.filter(
+    (v): v is NonNullable<ImageMetadata['variables']>[number] =>
+      typeof v === 'object' &&
+      v !== null &&
+      typeof v.name === 'string' &&
+      typeof v.value === 'string' &&
+      typeof v.lock === 'string'
+  )
+  return variables.length > 0 ? variables : undefined
 }
 
 /** 병합된 네거티브에서 UC 프리셋 인덱스 역추적 (프리셋 텍스트가 접두인 것 중 가장 긴 것) */
@@ -84,7 +99,8 @@ export function normalizeImageMetadata(
     ucPreset: params.ucPreset ?? inferUcPreset(extra.uc),
     ...(params.straight_alpha != null ? { transparentBackground: params.straight_alpha } : {}),
     characterPrompts: characterPrompts.length > 0 ? characterPrompts : undefined,
-    ...(vibes ? { vibes, vibeModel: vibeModelFor(extra.model) } : {})
+    ...(vibes ? { vibes, vibeModel: vibeModelFor(extra.model) } : {}),
+    variables: validVariables(extra.local?.variables)
   }
 }
 

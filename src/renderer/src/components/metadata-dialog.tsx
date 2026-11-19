@@ -10,6 +10,7 @@ import {
 } from '../stores/metadata-store'
 import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
+import { RolledVariablesList } from './rolled-variables'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
@@ -194,6 +195,7 @@ export function MetadataDialog(): React.JSX.Element {
                 sel={sel}
                 toggle={toggle}
               />
+              {meta.variables && <RolledVariablesList variables={meta.variables} />}
               {meta.characterPrompts && meta.characterPrompts.length > 0 && (
                 <div>
                   <CheckLabel
