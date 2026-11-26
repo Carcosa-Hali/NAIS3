@@ -67,9 +67,11 @@ import { readModes, readPanels } from './fragments/modes'
 import {
   exportPanels,
   panelDir,
+  panelDirOfImage,
   panelImages,
   syncAllFavourites,
-  syncFavouritesForImage
+  syncFavouritesForImage,
+  writeFavouritesFile
 } from './images/panels'
 import { checkWorkbook } from './fragments/check'
 import {
@@ -624,7 +626,10 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
   handle('images:delete', ({ id, deleteFile }) => {
     // deleteFile 미지정(히스토리 삭제) — "히스토리 삭제 시 파일도 삭제" 설정을 따른다
+    const panelFolder = panelDirOfImage(id)
     deleteImage(id, deleteFile ?? getSetting('history_delete_file') === '1')
+    // a deleted favourite must drop out of its panel folder's favourites.json
+    if (panelFolder) writeFavouritesFile(panelFolder)
   })
   handle('images:clearAll', () => ({ count: clearAllImages() }))
 

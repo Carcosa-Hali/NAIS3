@@ -99,22 +99,42 @@ export function writeFavouritesFile(dir: string): void {
     .filter((r) => existsSync(r.file_path) && !r.file_path.slice(prefix.length).includes(sep))
     .map((r) => basename(r.file_path))
   try {
-    writeFileSync(join(dir, FAVOURITES_FILE), JSON.stringify({ version: 1, favourites }, null, 1), 'utf-8')
+    writeFileSync(
+      join(dir, FAVOURITES_FILE),
+      JSON.stringify({ version: 1, favourites }, null, 1),
+      'utf-8'
+    )
   } catch {
     // best effort: a read-only folder just means the stitcher falls back to the newest image
   }
 }
 
-/** After an image's favourite flag changes: refresh the list in its folder, if that folder is a panel folder. */
-export function syncFavouritesForImage(id: number): void {
+/** The folder an image is saved in, if it is a panel folder (look it up before deleting the image). */
+export function panelDirOfImage(id: number): string | null {
   const row = getDb().prepare('SELECT file_path FROM images WHERE id = ?').get(id) as
     | { file_path: string }
     | undefined
-  if (row) writeFavouritesFile(dirname(row.file_path))
+  const dir = row ? dirname(row.file_path) : null
+  return dir && isPanelDir(dir) ? dir : null
+}
+
+/** After an image's favourite flag changes: refresh the list in its folder, if that folder is a panel folder. */
+export function syncFavouritesForImage(id: number): void {
+  const dir = panelDirOfImage(id)
+  if (dir) writeFavouritesFile(dir)
 }
 
 /** Writes the list for every panel folder that holds a favourite (fills in folders favourited before this existed). */
 export function syncAllFavourites(): number {
+  try {
+    return syncAll()
+  } catch {
+    // never let the list file get in the way of loading the stories
+    return 0
+  }
+}
+
+function syncAll(): number {
   const rows = getDb().prepare('SELECT file_path FROM images WHERE favorite = 1').all() as {
     file_path: string
   }[]
