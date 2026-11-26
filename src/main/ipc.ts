@@ -64,7 +64,13 @@ import { resetSequentialCounters } from './fragments/processor'
 import { freeBgRemovalFailureMessage } from '../shared/free-bg-removal'
 import { previewTexts, rollPreview } from './fragments/request'
 import { readModes, readPanels } from './fragments/modes'
-import { exportPanels, panelDir, panelImages } from './images/panels'
+import {
+  exportPanels,
+  panelDir,
+  panelImages,
+  syncAllFavourites,
+  syncFavouritesForImage
+} from './images/panels'
 import { checkWorkbook } from './fragments/check'
 import {
   controlChoices,
@@ -614,6 +620,7 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   }))
   handle('images:setFavorite', ({ id, favorite }) => {
     setImageFavorite(id, favorite)
+    syncFavouritesForImage(id)
   })
   handle('images:delete', ({ id, deleteFile }) => {
     // deleteFile 미지정(히스토리 삭제) — "히스토리 삭제 시 파일도 삭제" 설정을 따른다
@@ -735,7 +742,10 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   handle('modes:list', async () => readModes(await refreshWorkbook()))
   handle('workbook:controls', async () => readControls(await refreshWorkbook()))
   handle('workbook:outline', async () => workbookOutline(await refreshWorkbook()))
-  handle('panels:list', async () => readPanels(await refreshWorkbook()))
+  handle('panels:list', async () => {
+    syncAllFavourites()
+    return readPanels(await refreshWorkbook())
+  })
   handle('panels:images', (target) => ({ items: panelImages(target) }))
   handle('panels:openFolder', async (target) => {
     const dir = panelDir(target)

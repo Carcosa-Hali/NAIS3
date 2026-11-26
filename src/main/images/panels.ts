@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync } from 'fs'
-import { extname, join, sep } from 'path'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'fs'
+import { basename, dirname, extname, join, sep } from 'path'
 import type { PanelImage, PanelTarget } from '../../shared/types'
 import { getDb } from '../db'
 import { sceneDir, storedThumbnailUrl } from './storage'
@@ -42,6 +42,7 @@ export function panelImages(target: PanelTarget): PanelImage[] {
     favorite: number
     created_at: string
   }[]
+  writeFavouritesFile(panelDir(target))
   return rows
     .filter((r) => existsSync(r.file_path))
     .map((r) => ({
@@ -72,4 +73,52 @@ export function exportPanels(story: string, names: string[], target: string): nu
     })
   })
   return count
+}
+
+/**
+ * Favourites live in the database, so tools that only see the folders (such as a page stitcher) can't know about them.
+ * Each panel folder therefore also gets a `favourites.json` listing its favourite image files, newest first:
+ *   { "version": 1, "favourites": ["2026-11-26_10-05-57_123.png", ...] }
+ * It is rewritten whenever a favourite changes and whenever the panel's images are listed.
+ */
+export const FAVOURITES_FILE = 'favourites.json'
+
+function isPanelDir(dir: string): boolean {
+  return basename(dirname(dir)).startsWith(PREFIX)
+}
+
+export function writeFavouritesFile(dir: string): void {
+  if (!isPanelDir(dir) || !existsSync(dir)) return
+  const prefix = dir + sep
+  const rows = getDb()
+    .prepare(
+      `SELECT file_path FROM images WHERE favorite = 1 AND substr(file_path, 1, ?) = ? ORDER BY id DESC`
+    )
+    .all(prefix.length, prefix) as { file_path: string }[]
+  const favourites = rows
+    .filter((r) => existsSync(r.file_path) && !r.file_path.slice(prefix.length).includes(sep))
+    .map((r) => basename(r.file_path))
+  try {
+    writeFileSync(join(dir, FAVOURITES_FILE), JSON.stringify({ version: 1, favourites }, null, 1), 'utf-8')
+  } catch {
+    // best effort: a read-only folder just means the stitcher falls back to the newest image
+  }
+}
+
+/** After an image's favourite flag changes: refresh the list in its folder, if that folder is a panel folder. */
+export function syncFavouritesForImage(id: number): void {
+  const row = getDb().prepare('SELECT file_path FROM images WHERE id = ?').get(id) as
+    | { file_path: string }
+    | undefined
+  if (row) writeFavouritesFile(dirname(row.file_path))
+}
+
+/** Writes the list for every panel folder that holds a favourite (fills in folders favourited before this existed). */
+export function syncAllFavourites(): number {
+  const rows = getDb().prepare('SELECT file_path FROM images WHERE favorite = 1').all() as {
+    file_path: string
+  }[]
+  const dirs = new Set(rows.map((r) => dirname(r.file_path)).filter(isPanelDir))
+  dirs.forEach(writeFavouritesFile)
+  return dirs.size
 }
