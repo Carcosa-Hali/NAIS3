@@ -983,7 +983,8 @@ export const EN = {
   'ui.controlsResetAllHint': 'Every control back to random as defined',
   'ui.controlsRollHint': 'Re-read the controls sheet and roll the prompts once',
   'ui.controlsRandom': 'Random',
-  'ui.controlsNoChoices': 'This variable has no entries to tick; pin a value or an expression below.',
+  'ui.controlsNoChoices':
+    'This variable has no entries to tick; pin a value or an expression below.',
   'ui.controlsTabEntries': 'Entries',
   'ui.controlsTabByColumn': 'By column',
   'ui.controlsWeightOf': 'Weight of {0}',
@@ -1002,6 +1003,12 @@ export const EN = {
   'ui.storyPanelsValue': '{0} {0|panel|panels}',
   'ui.storyPrevious': 'Previous panel',
   'ui.storyNext': 'Next panel',
+  'ui.storyAutoAdvanceOff':
+    'Auto-advance is off: a batch makes every image of the current panel. Click to make each image go to the next panel',
+  'ui.storyAutoAdvanceOn':
+    'Auto-advance is on: a batch of N images makes N panels in a row, one image each. Click to turn off',
+  'ui.storyAutoAdvanceEnd':
+    'Reached the last panel of the story; the rest of the batch was not queued',
   'ui.storyJump': 'Go to a panel',
   'ui.storyStart': 'Work on this panel: apply it and save images into its folder',
   'ui.storyLeave': 'Stop working on panels (images go to the normal folders again)',

@@ -9,6 +9,8 @@ import { toast } from './toast-store'
  * columns as modes). Going to a panel fills the prompt panel from its row, like applying a mode, and while a
  * panel is active every generated image is tagged with it, saved into that panel's own folder.
  * Pins are kept per story (the pin store's "mode" is `story:<name>`).
+ * With auto-advance on, a batch of N images generates N panels in succession (one image each) instead of N
+ * images of the same panel; see generation-store's generate().
  */
 const STATE_KEY = 'story_stepper'
 
@@ -17,6 +19,8 @@ interface Saved {
   /** Last panel per story (1-based). */
   positions: Record<string, number>
   active: boolean
+  /** Each generated image moves the stepper on to the next panel. */
+  autoAdvance: boolean
 }
 
 function loadSaved(): Saved {
@@ -25,10 +29,11 @@ function loadSaved(): Saved {
     return {
       story: typeof parsed?.story === 'string' ? parsed.story : null,
       positions: parsed?.positions && typeof parsed.positions === 'object' ? parsed.positions : {},
-      active: parsed?.active === true
+      active: parsed?.active === true,
+      autoAdvance: parsed?.autoAdvance === true
     }
   } catch {
-    return { story: null, positions: {}, active: false }
+    return { story: null, positions: {}, active: false, autoAdvance: false }
   }
 }
 
@@ -43,6 +48,7 @@ interface PanelsState extends Saved {
   go: (index: number) => Promise<void>
   /** Stops tagging images with a panel (applying a mode does this too). */
   leave: () => void
+  setAutoAdvance: (on: boolean) => void
   refreshImages: () => Promise<void>
   toggleFavorite: (image: PanelImage) => Promise<void>
   exportAll: () => Promise<void>
@@ -53,8 +59,11 @@ const PANEL_PINS_PREFIX = 'story:'
 
 export const usePanelsStore = create<PanelsState>((set, get) => {
   const persist = (): void => {
-    const { story, positions, active } = get()
-    localStorage.setItem(STATE_KEY, JSON.stringify({ story, positions, active } satisfies Saved))
+    const { story, positions, active, autoAdvance } = get()
+    localStorage.setItem(
+      STATE_KEY,
+      JSON.stringify({ story, positions, active, autoAdvance } satisfies Saved)
+    )
   }
   return {
     ...loadSaved(),
@@ -112,6 +121,11 @@ export const usePanelsStore = create<PanelsState>((set, get) => {
       persist()
     },
 
+    setAutoAdvance: (autoAdvance) => {
+      set({ autoAdvance })
+      persist()
+    },
+
     refreshImages: async () => {
       const target = panelForRequest()
       if (!target) return set({ images: [] })
@@ -120,8 +134,7 @@ export const usePanelsStore = create<PanelsState>((set, get) => {
         const items = Array.isArray(result?.items) ? result.items : []
         // a newer panel may have been chosen meanwhile
         const now = panelForRequest()
-        if (now && now.story === target.story && now.index === target.index)
-          set({ images: items })
+        if (now && now.story === target.story && now.index === target.index) set({ images: items })
       } catch {
         set({ images: [] })
       }
@@ -165,6 +178,23 @@ export function panelForRequest(): PanelTarget | null {
   const index = positions[story] ?? 1
   const panel = currentPanels()[index - 1]
   return panel ? { story, index, name: panel.name } : null
+}
+
+/**
+ * Auto-advance plan for a batch of `count` images: the panel indexes (1-based) to generate, one image each,
+ * starting at the active panel. Stops at the story's last panel. Null when auto-advance is off or no panel is
+ * active (the batch then generates `count` images of the same prompt as usual).
+ */
+export function autoAdvancePlan(count: number): { story: string; indexes: number[] } | null {
+  const { autoAdvance, active, story, positions } = usePanelsStore.getState()
+  if (!autoAdvance || !active || !story) return null
+  const total = currentPanels().length
+  const start = positions[story] ?? 1
+  if (total === 0 || start > total) return null
+  const end = Math.min(total, start + Math.max(1, count) - 1)
+  const indexes: number[] = []
+  for (let i = start; i <= end; i++) indexes.push(i)
+  return { story, indexes }
 }
 
 /** Keeps the image strip current when an image for the active panel is saved. Returns the unsubscribe. */

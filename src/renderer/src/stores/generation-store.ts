@@ -17,7 +17,7 @@ import { t } from '../lib/i18n'
 import { enabledCharacters, randomCharacterCandidates } from './characters-store'
 import { pinsForRequest } from './pins-store'
 import { styleForRequest } from './style-store'
-import { panelForRequest } from './panels-store'
+import { autoAdvancePlan, currentPanels, panelForRequest, usePanelsStore } from './panels-store'
 import { useVibesStore } from './refs-store'
 import { toast } from './toast-store'
 
@@ -119,6 +119,74 @@ interface GenerationState {
   editSourceMask: () => void
   confirmInpaint: (maskBase64: string) => void
   cancelInpaint: () => void
+}
+
+/**
+ * Builds the request from the current prompt panel and queues `count` images of it. False when the free-range
+ * guard blocked it.
+ */
+async function enqueueCurrent(count: number): Promise<boolean> {
+  const { request, seedLocked, promptSplitEnabled } = useGenerationStore.getState()
+  const seed = seedLocked && request.seed >= 0 ? request.seed : randomSeed()
+  const baseRequest = withoutTransientSource({ ...request, seed })
+  // 3분할 꺼진 상태로 뽑은 이미지에 promptParts 메타데이터가 담기면 안 됨
+  if (!promptSplitEnabled) delete baseRequest.promptParts
+  // 캐릭터는 라이브러리의 enabled 카드에서 구성 (리스트 순서 = v4 use_order 순서)
+  const characterPrompts = enabledCharacters().map((c) => ({
+    prompt: c.prompt,
+    negativePrompt: c.negativePrompt,
+    center: c.center,
+    enabled: true as const
+  }))
+  const randomCharacterPrompts = randomCharacterCandidates().map((c) => ({
+    prompt: c.prompt,
+    negativePrompt: c.negativePrompt,
+    center: c.center,
+    enabled: true as const
+  }))
+  const src = useGenerationStore.getState().source
+  const pinnedVariables = pinsForRequest()
+  const style = styleForRequest()
+  const panel = panelForRequest()
+  const finalRequest = {
+    ...baseRequest,
+    characterPrompts,
+    ...(pinnedVariables.length > 0 ? { pinnedVariables } : {}),
+    ...(style ? { style } : {}),
+    ...(panel ? { panel } : {}),
+    source: src
+      ? {
+          imageBase64: src.imageBase64,
+          maskBase64: src.maskBase64,
+          // 공식 웹 기본값: i2i 0.7, 인페인트 1.0
+          strength: request.i2iStrength ?? (src.maskBase64 ? 1 : 0.7),
+          noise: request.i2iNoise ?? 0
+        }
+      : undefined,
+    // i2i는 소스 이미지 해상도를 따른다
+    ...(src ? { width: src.width, height: src.height } : {})
+  }
+  if (!seedLocked) useGenerationStore.setState({ request: baseRequest })
+
+  void window.nais.invoke('settings:set', {
+    key: 'main_params',
+    value: JSON.stringify(baseRequest)
+  })
+  const viewing = useGenerationStore.getState().viewingFilePath
+  useGenerationStore.setState({ previewPng: null, progress: null, viewingFilePath: null })
+  const res = await window.nais.invoke('queue:enqueue', {
+    request: finalRequest,
+    count,
+    ...(randomCharacterPrompts.length > 0 ? { randomCharacterPrompts } : {})
+  })
+  // 무료 범위 지킴이가 예약 전에 막았으면 이유를 알리고 보던 이미지를 되돌린다
+  if (res?.blocked) {
+    toast(res.blocked, 'error')
+    if (useGenerationStore.getState().viewingFilePath === null)
+      useGenerationStore.setState({ viewingFilePath: viewing })
+    return false
+  }
+  return true
 }
 
 export const useGenerationStore = create<GenerationState>((set, get) => ({
@@ -236,64 +304,30 @@ export const useGenerationStore = create<GenerationState>((set, get) => ({
   },
 
   generate: async () => {
-    const { request, seedLocked, batchCount, promptSplitEnabled } = get()
-    const seed = seedLocked && request.seed >= 0 ? request.seed : randomSeed()
-    const baseRequest = withoutTransientSource({ ...request, seed })
-    // 3분할 꺼진 상태로 뽑은 이미지에 promptParts 메타데이터가 담기면 안 됨
-    if (!promptSplitEnabled) delete baseRequest.promptParts
-    // 캐릭터는 라이브러리의 enabled 카드에서 구성 (리스트 순서 = v4 use_order 순서)
-    const characterPrompts = enabledCharacters().map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true as const
-    }))
-    const randomCharacterPrompts = randomCharacterCandidates().map((c) => ({
-      prompt: c.prompt,
-      negativePrompt: c.negativePrompt,
-      center: c.center,
-      enabled: true as const
-    }))
-    const src = get().source
-    const pinnedVariables = pinsForRequest()
-    const style = styleForRequest()
-    const panel = panelForRequest()
-    const finalRequest = {
-      ...baseRequest,
-      characterPrompts,
-      ...(pinnedVariables.length > 0 ? { pinnedVariables } : {}),
-      ...(style ? { style } : {}),
-      ...(panel ? { panel } : {}),
-      source: src
-        ? {
-            imageBase64: src.imageBase64,
-            maskBase64: src.maskBase64,
-            // 공식 웹 기본값: i2i 0.7, 인페인트 1.0
-            strength: request.i2iStrength ?? (src.maskBase64 ? 1 : 0.7),
-            noise: request.i2iNoise ?? 0
-          }
-        : undefined,
-      // i2i는 소스 이미지 해상도를 따른다
-      ...(src ? { width: src.width, height: src.height } : {})
+    const { batchCount } = get()
+    const plan = autoAdvancePlan(batchCount)
+    if (!plan) {
+      await enqueueCurrent(batchCount)
+      return
     }
-    if (!seedLocked) set({ request: baseRequest })
-
-    void window.nais.invoke('settings:set', {
-      key: 'main_params',
-      value: JSON.stringify(baseRequest)
-    })
-    const viewing = get().viewingFilePath
-    set({ previewPng: null, progress: null, viewingFilePath: null })
-    const res = await window.nais.invoke('queue:enqueue', {
-      request: finalRequest,
-      count: batchCount,
-      ...(randomCharacterPrompts.length > 0 ? { randomCharacterPrompts } : {})
-    })
-    // 무료 범위 지킴이가 예약 전에 막았으면 이유를 알리고 보던 이미지를 되돌린다
-    if (res?.blocked) {
-      toast(res.blocked, 'error')
-      if (get().viewingFilePath === null) set({ viewingFilePath: viewing })
+    // Story panel auto-advance: one image per panel, each queued with that panel's prompt, then the stepper
+    // moves on to the panel after the last one so the next batch carries on from there.
+    const panels = usePanelsStore.getState()
+    let last = 0
+    for (const index of plan.indexes) {
+      if (index !== (panels.positions[plan.story] ?? 1)) {
+        await usePanelsStore.getState().go(index)
+        // go() reports its own errors; stop if it did not get there
+        const now = usePanelsStore.getState()
+        if (now.story !== plan.story || now.positions[plan.story] !== index || !now.active) break
+      }
+      if (!(await enqueueCurrent(1))) break
+      last = index
     }
+    const total = currentPanels().length
+    if (last > 0 && last < total) await usePanelsStore.getState().go(last + 1)
+    if (plan.indexes.length < batchCount && last === total)
+      toast(t('ui.storyAutoAdvanceEnd'), 'info')
   },
 
   cancelAll: async () => {

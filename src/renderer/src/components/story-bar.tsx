@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsRight,
   Download,
   FolderOpen,
   Layers,
@@ -39,6 +40,8 @@ export function StoryBar(): React.JSX.Element | null {
   const toggleFavorite = usePanelsStore((s) => s.toggleFavorite)
   const exportAll = usePanelsStore((s) => s.exportAll)
   const openFolder = usePanelsStore((s) => s.openFolder)
+  const autoAdvance = usePanelsStore((s) => s.autoAdvance)
+  const setAutoAdvance = usePanelsStore((s) => s.setAutoAdvance)
   const view = useGenerationStore((s) => s.view)
   const [listOpen, setListOpen] = useState(false)
   const [bookOpen, setBookOpen] = useState(false)
@@ -162,6 +165,17 @@ export function StoryBar(): React.JSX.Element | null {
             onClick={() => void go(index + 1)}
           >
             <ChevronRight size={14} />
+          </button>
+          <button
+            className={cn(
+              'grid size-6 place-items-center rounded hover:bg-surface-2',
+              autoAdvance ? 'bg-accent/15 text-accent-ink' : 'text-faint hover:text-ink'
+            )}
+            aria-pressed={autoAdvance}
+            title={autoAdvance ? t('ui.storyAutoAdvanceOn') : t('ui.storyAutoAdvanceOff')}
+            onClick={() => setAutoAdvance(!autoAdvance)}
+          >
+            <ChevronsRight size={14} />
           </button>
           {active ? (
             <button

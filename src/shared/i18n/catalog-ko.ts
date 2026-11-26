@@ -982,6 +982,11 @@ export const KO = {
   'ui.storyPanelsValue': '패널 {0}',
   'ui.storyPrevious': '이전 패널',
   'ui.storyNext': '다음 패널',
+  'ui.storyAutoAdvanceOff':
+    '자동 넘기기 꺼짐: 배치의 모든 이미지를 현재 패널로 생성합니다. 클릭하면 이미지마다 다음 패널로 넘어갑니다',
+  'ui.storyAutoAdvanceOn':
+    '자동 넘기기 켜짐: 이미지 N장 배치가 패널 N개를 한 장씩 차례로 생성합니다. 클릭하면 끕니다',
+  'ui.storyAutoAdvanceEnd': '스토리의 마지막 패널에 도달해 배치의 나머지는 예약하지 않았습니다',
   'ui.storyJump': '패널로 이동',
   'ui.storyStart': '이 패널 작업: 적용하고 이미지를 패널 폴더에 저장',
   'ui.storyLeave': '패널 작업 종료 (이미지는 다시 일반 폴더로)',
