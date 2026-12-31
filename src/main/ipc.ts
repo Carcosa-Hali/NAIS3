@@ -216,6 +216,7 @@ import {
   tokenStoreLockedResult
 } from './nai/token-store-lock'
 import type { GenerationQueue } from './queue/generation-queue'
+import { appWindow } from './app-window'
 
 /** IpcInvokeMap 계약을 강제하는 handle 등록 헬퍼 */
 function handle<C extends keyof IpcInvokeMap>(
@@ -914,8 +915,8 @@ export function registerIpcHandlers(ctx: { dbVersion: number; queue: GenerationQ
   })
 
   handle('notify:done', ({ done, failed, stopped }) => {
-    const win = BrowserWindow.getAllWindows()[0]
-    if (!win || win.isFocused()) return // 보고 있는 중엔 토스트 불필요
+    const win = appWindow()
+    if (!win || BrowserWindow.getFocusedWindow()) return // 보고 있는 중엔 토스트 불필요
     if (!Notification.isSupported()) return
     const counts =
       failed > 0 ? t('ui.valueImagesDoneValueFailed', done, failed) : t('ui.valueImagesDone', done)

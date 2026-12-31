@@ -326,10 +326,18 @@ export function createSpreadsheetSource(sheets: ParsedSheet[]): SpreadsheetSourc
     return bucket.keys.get(normalizeName(key))?.rows ?? null
   }
 
+  const sorted = new Map<SheetBucket, SheetEntry[]>()
   const everyRow = (sheet: string): SheetEntry[] => {
     const bucket = find(sheet)
     if (!bucket) return []
-    return [...bucket.all, ...bucket.off].filter((r) => r.row !== 1).sort((x, y) => x.row - y.row)
+    let rows = sorted.get(bucket)
+    if (!rows) {
+      rows = [...bucket.all, ...bucket.off]
+        .filter((row) => row.row !== 1)
+        .sort((x, y) => x.row - y.row)
+      sorted.set(bucket, rows)
+    }
+    return rows
   }
 
   /** getRows with row settings; sheets nothing was changed on keep the plain lookup. */

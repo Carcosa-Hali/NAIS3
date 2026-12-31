@@ -11,6 +11,9 @@ import { HistoryPanel } from './components/history-panel'
 import { LoadingScreen } from './components/loading-screen'
 import { Toaster } from './components/toaster'
 import { PreviewPane } from './components/preview-pane'
+import { DockedDesk, SceneStrip } from './components/scene-strip'
+import { bindSceneDesk } from './stores/scene-store'
+import { publishTemplate } from './stores/scene-template'
 import { DirectorMode } from './components/director-mode'
 import { InpaintHost } from './components/inpaint-host'
 import { LibraryMode } from './components/library-mode'
@@ -114,6 +117,8 @@ export default function App(): React.JSX.Element {
       // 스플래시가 너무 순식간에 사라지지 않게 최소 표시 시간 확보
       setTimeout(() => setReady(true), 350)
     })()
+    const unbindDesk = bindSceneDesk()
+    const unbindTemplate = publishTemplate()
     const unbindGen = bindGenerationEvents()
     const unbindScene = bindSceneEvents()
     const unbindKeys = bindShortcuts()
@@ -128,6 +133,8 @@ export default function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', onF5)
     return () => {
+      unbindDesk()
+      unbindTemplate()
       unbindGen()
       unbindScene()
       unbindKeys()
@@ -164,7 +171,13 @@ export default function App(): React.JSX.Element {
               ) : centerMode === 'library' ? (
                 <LibraryMode />
               ) : webActive ? null : (
-                <PreviewPane />
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5">
+                  <PreviewPane />
+                  <SceneStrip />
+                </div>
+              )}
+              {(centerMode === 'main' || centerMode === 'websearch') && !webActive && (
+                <DockedDesk />
               )}
               {webMounted && (
                 // 떠나 있는 동안은 display:none(Electron webview의 기본 [hidden] 스타일과 같음) —

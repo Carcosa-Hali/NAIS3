@@ -1,7 +1,7 @@
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
-import type { SceneSettings } from './scene-recipes'
+import type { SceneDesk, SceneRecipe, SceneSettings } from './scene-recipes'
 
 export interface CharacterPromptInput {
   prompt: string
@@ -623,6 +623,41 @@ export interface EditorRow {
   fields: Record<string, string>
 }
 
+/** The prompts the main window would generate from; previews in other windows roll these. */
+export interface SceneTemplate {
+  prompt: string
+  negativePrompt: string
+  characters: { prompt: string; negativePrompt: string }[]
+  pins: { name: string; lock: string }[]
+  style?: StyleLayer
+}
+
+/** What the scene desk can offer for the current prompts. */
+export interface SceneCatalog {
+  controls: ControlRow[]
+  /** Variables of the current prompts; options only for those that do not read rows. */
+  variables: RolledVariable[]
+  /** Sheets with rows to weigh. */
+  sheets: string[]
+  /** Pins of the controls panel that are sent as well. */
+  pins: number
+  error?: string
+}
+
+/** A rolled value for the value row. */
+export interface SceneValue {
+  variable: string
+  column?: string
+  value: string
+  lock: string
+}
+
+export interface ScenePreviewRow {
+  recipe?: string
+  values: SceneValue[]
+  error?: string
+}
+
 /** One column of a sheet with its distinct values (controls panel filters). */
 export interface SheetColumnValues {
   column: string
@@ -895,6 +930,25 @@ export interface IpcInvokeMap {
   'workbook:columnValues': { req: { sheet: string }; res: SheetColumnValues[] }
   /** The rows a control can tick, from its `choices` reference(s). */
   'workbook:controlChoices': { req: { choices: string; show: string[] }; res: ControlChoice[] }
+  // Scene desk (src/main/scene-ipc.ts)
+  'scene:get': { req: void; res: { desk: SceneDesk; windowOpen: boolean } }
+  'scene:set': { req: { desk: SceneDesk }; res: void }
+  'scene:template': { req: SceneTemplate; res: void }
+  'scene:window': { req: { open: boolean }; res: void }
+  'scene:catalog': { req: void; res: SceneCatalog }
+  /** Columns of the rows in `choices`, switched-off rows included. */
+  'scene:columns': { req: { choices: string }; res: SheetColumnValues[] }
+  'scene:entries': {
+    req: { choices: string; show: string[] }
+    res: { id: string; label: string }[]
+  }
+  /** Per variable with conditions: how many rows match, switched on and off. */
+  'scene:counts': {
+    req: { recipe: SceneRecipe }
+    res: { variable: string; on: number; off: number }[]
+  }
+  'scene:rows': { req: { sheet: string }; res: { columns: string[]; rows: EditorRow[] } }
+  'scene:preview': { req: { count: number }; res: ScenePreviewRow[] }
   'frags:reorder': { req: { order: CharacterOrderEntry[] }; res: void }
   'frags:folderCreate': { req: { name: string }; res: { id: number } }
   'frags:folderRename': { req: { id: number; name: string }; res: void }
@@ -915,6 +969,7 @@ export interface IpcInvokeMap {
       characters: { prompt: string; negativePrompt: string }[]
       pins?: { name: string; lock: string }[]
       style?: StyleLayer
+      scene?: SceneSettings
     }
     res: RollPreviewResult
   }
@@ -1215,6 +1270,12 @@ export interface IpcEventMap {
     /** 중간 미리보기 PNG base64 (없을 수 있음) */
     previewPng?: string
   }
+  /** The values chosen for the image that is about to be generated. */
+  'generation:rolled': { id: string; recipe?: string; values: SceneValue[] }
+  'scene:changed': { desk: SceneDesk }
+  'scene:windowChanged': { open: boolean }
+  /** The prompts changed, so variables and counts may have too. */
+  'scene:templateChanged': Record<string, never>
   /** 씬에 새 이미지가 생성됨 (목록/상세 갱신). filePath로 카드 즉시 낙관적 갱신 */
   'scenes:changed': { sceneId: number; filePath: string }
   'scenes:reservationsChanged': Record<string, never>

@@ -399,6 +399,22 @@ A request can carry `scene` settings (`src/shared/scene-recipes.ts`), kept by th
   inserting or sorting rows does not lose them. Changing a row's text does.
 - **`chances`** replace the percentage of `chance()` variables, for every image or for one recipe.
 
+### The scene desk
+
+The row under the image shows the values chosen for the image being generated, as soon as it starts. Click one to
+keep it for the next images. The buttons at its end open the controls in a second window, show them beside the
+image, or fold both side panels away. The row is hidden while no workbook has a `controls` sheet.
+
+- **Compose**: recipe cards, saved recipe sets, the real percentage of every `chance()` control with an own default
+  instead of it, and which values the row shows. Conditions are offered for the controls that the current prompts
+  use: `row()` / `deal()` controls with `choices` by the columns in `filters` or by exact entry, the others as
+  overrides. An override accepts any text. Give such a control `choices` to list a sheet's keys for it.
+- **Weights**: every row of a sheet with its switch, weight and share. Bulk buttons act on the filtered rows.
+- **Preview**: 20 rolls without generating. **Use this** locks a roll's values.
+
+The desk is saved in the app's database (`scene_desk`), not per mode and not in the workbook. The **Active** switch
+turns all of it off, locks included.
+
 Pins still win over recipes. `<Sheet/Key#12>` also finds its row again after it moved, if no other row has that key.
 
 ## Editor help

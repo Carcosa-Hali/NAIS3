@@ -16,6 +16,8 @@ import { queueDoneAlert } from '../lib/completion-alert'
 import { t } from '../lib/i18n'
 import { enabledCharacters, randomCharacterCandidates } from './characters-store'
 import { pinsForRequest } from './pins-store'
+import { deskSettings, withLocks } from '@shared/scene-recipes'
+import { useSceneStore } from './scene-store'
 import { styleForRequest } from './style-store'
 import { autoAdvancePlan, currentPanels, panelForRequest, usePanelsStore } from './panels-store'
 import { useVibesStore } from './refs-store'
@@ -145,7 +147,9 @@ async function enqueueCurrent(count: number): Promise<boolean> {
     enabled: true as const
   }))
   const src = useGenerationStore.getState().source
-  const pinnedVariables = pinsForRequest()
+  const { desk } = useSceneStore.getState()
+  const scene = deskSettings(desk)
+  const pinnedVariables = withLocks(pinsForRequest(), desk)
   const style = styleForRequest()
   const panel = panelForRequest()
   const finalRequest = {
@@ -153,6 +157,7 @@ async function enqueueCurrent(count: number): Promise<boolean> {
     characterPrompts,
     ...(pinnedVariables.length > 0 ? { pinnedVariables } : {}),
     ...(style ? { style } : {}),
+    ...(scene ? { scene } : {}),
     ...(panel ? { panel } : {}),
     source: src
       ? {

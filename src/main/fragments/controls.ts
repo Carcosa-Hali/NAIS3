@@ -184,7 +184,9 @@ export function editorRows(
     weight: row.off ? 0 : row.weight,
     off: row.off === true,
     text: row.value.replace(/\s+/g, ' ').trim().slice(0, ROW_TEXT_LIMIT),
-    fields: Object.fromEntries(names.map((name) => [name, row.fields.get(name) ?? '']))
+    fields: Object.fromEntries(
+      names.map((name) => [name, (row.fields.get(name) ?? '').slice(0, ROW_TEXT_LIMIT)])
+    )
   }))
 }
 

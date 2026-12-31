@@ -282,6 +282,10 @@ export class WorkbookCache {
     }
   }
 
+  loaded(): SpreadsheetSource | null {
+    return this.current
+  }
+
   status(): FragmentWorkbookInfo {
     return {
       path: this.filePath,

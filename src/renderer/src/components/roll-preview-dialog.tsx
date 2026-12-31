@@ -5,7 +5,9 @@ import { cn } from '../lib/utils'
 import { useT } from '../lib/i18n'
 import { enabledCharacters } from '../stores/characters-store'
 import { useGenerationStore } from '../stores/generation-store'
+import { deskSettings, withLocks } from '@shared/scene-recipes'
 import { pinsForRequest } from '../stores/pins-store'
+import { useSceneStore } from '../stores/scene-store'
 import { styleForRequest } from '../stores/style-store'
 import { RolledVariablesList } from './rolled-variables'
 import { Button } from './ui/button'
@@ -35,7 +37,8 @@ export function RollPreviewDialog({
             prompt: c.prompt,
             negativePrompt: c.negativePrompt
           })),
-          pins: pinsForRequest(),
+          pins: withLocks(pinsForRequest(), useSceneStore.getState().desk),
+          scene: deskSettings(useSceneStore.getState().desk),
           style: styleForRequest()
         })
       )

@@ -22,6 +22,8 @@ import {
   thumbnailForUrl
 } from './images/storage'
 import { broadcast, registerIpcHandlers } from './ipc'
+import { appWindow } from './app-window'
+import { announceRoll, registerSceneIpc } from './scene-ipc'
 import { resolveInitialLanguage, t } from './i18n'
 import { translate, type Lang, type MessageId } from '../shared/i18n'
 import { setupUpdater } from './updater'
@@ -51,7 +53,7 @@ if (!hasSingleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0]
+    const win = appWindow()
     if (win) {
       if (win.isMinimized()) win.restore()
       win.focus()
@@ -228,6 +230,8 @@ const startup = app.whenReady().then(async () => {
       sheets: await refreshWorkbook()
     })
 
+    announceRoll(id, request)
+
     // 바이브/캐릭레퍼 준비 — 요청이 id를 지정하면(출연 예약) 그것으로, 아니면 DB enabled 항목
     // (바이브는 필요 시 인코딩 — 2 Anlas, 캐시됨)
     const capabilities = modelCapabilities(request.model)
@@ -385,10 +389,11 @@ const startup = app.whenReady().then(async () => {
   if (process.platform === 'darwin' && !app.isPackaged && app.dock) app.dock.setIcon(icon)
 
   createWindow()
+  registerSceneIpc()
   setupUpdater() // GitHub release 자동 업데이트 확인 (패키징된 앱에서만 실제 동작)
 
   app.on('activate', function () {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (!appWindow()) createWindow()
   })
 })
 // 메인 창을 만든 뒤에 닫는다 — 시작 도중 예외가 나도 닫을 수 없는 진행 창이 남지 않게

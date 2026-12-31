@@ -1,3 +1,4 @@
+import { EMPTY_DESK } from '@shared/scene-recipes'
 import type { NaisApi } from '../../../preload/index'
 import { preprocessRequest, previewTexts, rollPreview } from '../../../main/fragments/request'
 import { resetSequentialCounters } from '../../../main/fragments/processor'
@@ -958,6 +959,13 @@ async function dispatch(channel: string, rawRequest: unknown): Promise<unknown> 
   )
     return []
   if (channel === 'workbook:outline') return { sheets: [] }
+  // The scene desk rolls the workbook, so it is Electron-only too.
+  if (channel === 'scene:get') return { desk: EMPTY_DESK, windowOpen: false }
+  if (channel === 'scene:catalog') return { controls: [], variables: [], sheets: [], pins: 0 }
+  if (channel === 'scene:rows') return { columns: [], rows: [] }
+  if (['scene:columns', 'scene:entries', 'scene:counts', 'scene:preview'].includes(channel))
+    return []
+  if (channel.startsWith('scene:')) return undefined
   if (channel === 'panels:list') return []
   if (channel === 'panels:images') return { items: [] }
   if (channel === 'panels:export') return { count: 0, canceled: true }
