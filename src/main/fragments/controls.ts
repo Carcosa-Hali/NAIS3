@@ -19,9 +19,12 @@
 import type {
   ControlChoice,
   ControlRow,
+  EditorRow,
   SheetColumnValues,
   WorkbookOutline
 } from '../../shared/types'
+import { rowId, type RecipeCondition, type RowSettings } from '../../shared/scene-recipes'
+import { entryMatches } from './scene'
 import type { SpreadsheetSource } from './spreadsheet'
 
 export const CONTROLS_SHEET = 'controls'
@@ -163,4 +166,47 @@ export function workbookOutline(sheets: SpreadsheetSource | null | undefined): W
       columns: sheets.columns(name).filter(Boolean)
     }))
   }
+}
+
+const ROW_TEXT_LIMIT = 200
+
+/** Every row of a sheet, switched off or not (weight editor). */
+export function editorRows(
+  sheets: SpreadsheetSource | null | undefined,
+  sheet: string,
+  columns: string[] = []
+): EditorRow[] {
+  const names = columns.map(fieldName)
+  return (sheets?.everyRow?.(sheet) ?? []).map((row) => ({
+    id: rowId(row.key, row.value),
+    key: row.key,
+    row: row.row,
+    weight: row.off ? 0 : row.weight,
+    off: row.off === true,
+    text: row.value.replace(/\s+/g, ' ').trim().slice(0, ROW_TEXT_LIMIT),
+    fields: Object.fromEntries(names.map((name) => [name, row.fields.get(name) ?? '']))
+  }))
+}
+
+/** How many rows of `choices` meet every condition: switched on, and switched off. */
+export function countMatches(
+  sheets: SpreadsheetSource | null | undefined,
+  choices: string,
+  conditions: RecipeCondition[],
+  settings?: RowSettings
+): { on: number; off: number } {
+  const all = sheets?.withRows?.(settings, true)
+  const on = sheets?.withRows?.(settings)
+  const count = (source: SpreadsheetSource | undefined): number => {
+    if (!source) return 0
+    const seen = new Set<string>()
+    for (const match of choices.matchAll(/<([^<>/]+)\/([^<>]+)>/g)) {
+      for (const row of source.getRows(match[1].trim(), match[2].trim()) ?? []) {
+        if (entryMatches(row, row.value, conditions)) seen.add(`${match[1].trim()}#${row.row}`)
+      }
+    }
+    return seen.size
+  }
+  const active = count(on)
+  return { on: active, off: count(all) - active }
 }

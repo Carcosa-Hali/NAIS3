@@ -14,6 +14,7 @@
  */
 
 import { normalizeFragmentPath } from '../../shared/fragment-path'
+import { rowId, type RowSettings } from '../../shared/scene-recipes'
 import type { FragmentEntry, FragmentSource } from './processor'
 
 export interface SheetRow {
@@ -47,6 +48,8 @@ export interface SheetEntry {
   value: string
   weight: number
   row: number
+  /** Weight 0 in the workbook: only reachable through withRows(). Its `weight` is then 1. */
+  off?: boolean
   fields: ReadonlyMap<string, string>
 }
 
@@ -70,6 +73,13 @@ export interface SpreadsheetSource {
   sheetsNamed: (sheet: string) => { qualified: string; file?: string }[]
   /** Why a sheet name cannot be used as written (exists in several files), or undefined. */
   ambiguity?: (sheet: string) => string | undefined
+  /** Every row of a sheet, switched off or not, with the workbook's own weights (weight editor). */
+  everyRow?: (sheet: string) => SheetEntry[]
+  /**
+   * The same workbook with the app's row settings applied (on / off, weight). `includeOff` also offers the rows
+   * that are off. Sheets are matched by their bare name.
+   */
+  withRows?: (settings: RowSettings | undefined, includeOff?: boolean) => SpreadsheetSource
   /** Set when a workbook is configured but could not be read and no earlier copy is available. */
   readonly unavailableReason?: string
 }
@@ -167,6 +177,8 @@ interface SheetBucket {
   keys: Map<string, { label: string; rows: SheetEntry[] }>
   /** Every row in sheet order (for `*` pools). */
   all: SheetEntry[]
+  /** Rows with weight 0, kept out of `keys` and `all`. */
+  off: SheetEntry[]
 }
 
 function buildSheet(sheet: ParsedSheet): SheetBucket {
@@ -182,7 +194,8 @@ function buildSheet(sheet: ParsedSheet): SheetBucket {
     file: sheet.file,
     header,
     keys: new Map(),
-    all: []
+    all: [],
+    off: []
   }
 
   sheet.rows.forEach((row, index) => {
@@ -199,7 +212,7 @@ function buildSheet(sheet: ParsedSheet): SheetBucket {
         : cleanCell(row.value)
     if (joined.length === 0 && isComment(row.value)) return
     const weight = weightColumn >= 0 ? parseWeight(cells[weightColumn]) : 1
-    if (weight <= 0) return
+    const off = weight <= 0
 
     let fields: Map<string, string> | null = null
     const readFields = (): ReadonlyMap<string, string> => {
@@ -211,18 +224,23 @@ function buildSheet(sheet: ParsedSheet): SheetBucket {
       }
       return fields
     }
-    const normalizedKey = normalizeName(key)
-    const keyBucket = bucket.keys.get(normalizedKey) ?? { label: key, rows: [] }
     // Columns are read on first use: most rows are only ever picked for their value.
     const entry: SheetEntry = {
       key,
       value,
-      weight,
+      weight: off ? 1 : weight,
       row: rowNumber,
+      ...(off ? { off } : {}),
       get fields() {
         return readFields()
       }
     }
+    if (off) {
+      bucket.off.push(entry)
+      return
+    }
+    const normalizedKey = normalizeName(key)
+    const keyBucket = bucket.keys.get(normalizedKey) ?? { label: key, rows: [] }
     keyBucket.rows.push(entry)
     bucket.keys.set(normalizedKey, keyBucket)
     // Row 1 is the header row: `*` pools never pick it (the xlsx reader numbers every row).
@@ -231,8 +249,8 @@ function buildSheet(sheet: ParsedSheet): SheetBucket {
   return bucket
 }
 
-function poolRows(bucket: SheetBucket, pool: PoolKey): SheetEntry[] {
-  let rows = bucket.all
+function poolRows(all: SheetEntry[], pool: PoolKey): SheetEntry[] {
+  let rows = all
   for (const filter of pool.filters) {
     rows = rows.filter((row) => {
       const raw = row.fields.get(filter.field) ?? ''
@@ -280,6 +298,7 @@ export function createSpreadsheetSource(sheets: ParsedSheet[]): SpreadsheetSourc
         else existing.keys.set(key, bucket)
       }
       existing.all.push(...built.all)
+      existing.off.push(...built.off)
       continue
     }
     qualified.set(qualifiedKey, built)
@@ -301,13 +320,75 @@ export function createSpreadsheetSource(sheets: ParsedSheet[]): SpreadsheetSourc
     if (!bucket) return null
     const pool = parsePoolKey(key)
     if (pool) {
-      const rows = poolRows(bucket, pool)
+      const rows = poolRows(bucket.all, pool)
       return rows.length > 0 ? rows : null
     }
     return bucket.keys.get(normalizeName(key))?.rows ?? null
   }
 
-  return {
+  const everyRow = (sheet: string): SheetEntry[] => {
+    const bucket = find(sheet)
+    if (!bucket) return []
+    return [...bucket.all, ...bucket.off].filter((r) => r.row !== 1).sort((x, y) => x.row - y.row)
+  }
+
+  /** getRows with row settings; sheets nothing was changed on keep the plain lookup. */
+  const settingsRows = (
+    settings: RowSettings,
+    includeOff: boolean
+  ): ((sheet: string, key: string) => SheetEntry[] | null) => {
+    const views = new Map<SheetBucket, { all: SheetEntry[]; keys: Map<string, SheetEntry[]> }>()
+    return (sheet, key) => {
+      const bucket = find(sheet)
+      if (!bucket) return null
+      const changed = settings[normalizeName(bucket.name)]
+      if (!changed && !(includeOff && bucket.off.length > 0)) return rowsOf(sheet, key)
+      let view = views.get(bucket)
+      if (!view) {
+        const all: SheetEntry[] = []
+        const keys = new Map<string, SheetEntry[]>()
+        for (const row of everyRow(sheet)) {
+          const setting = changed?.[rowId(row.key, row.value)]
+          if (!(setting?.on ?? !row.off) && !includeOff) continue
+          const weight = setting?.weight ?? row.weight
+          if (weight <= 0) continue
+          const entry =
+            weight === row.weight
+              ? row
+              : (Object.defineProperty({ ...row, weight }, 'fields', {
+                  get: () => row.fields,
+                  enumerable: true
+                }) as SheetEntry)
+          all.push(entry)
+          const name = normalizeName(row.key)
+          const rows = keys.get(name)
+          if (rows) rows.push(entry)
+          else keys.set(name, [entry])
+        }
+        view = { all, keys }
+        views.set(bucket, view)
+      }
+      const pool = parsePoolKey(key)
+      const rows = pool ? poolRows(view.all, pool) : view.keys.get(normalizeName(key))
+      return rows && rows.length > 0 ? rows : null
+    }
+  }
+
+  const source: SpreadsheetSource = {
+    everyRow,
+    withRows: (settings, includeOff = false) => {
+      const getRows = settingsRows(settings ?? {}, includeOff)
+      return {
+        ...source,
+        getRows,
+        getOptions: (sheet, key) => {
+          const values = getRows(sheet, key)
+            ?.map((row) => row.value)
+            .filter(Boolean)
+          return values && values.length > 0 ? values : null
+        }
+      }
+    },
     hasSheet: (sheet) => find(sheet) !== undefined,
     getOptions: (sheet, key) => {
       const values = rowsOf(sheet, key)
@@ -335,6 +416,7 @@ export function createSpreadsheetSource(sheets: ParsedSheet[]): SpreadsheetSourc
       return `Sheet "${sheet}" exists in several workbooks (${matches.map((m) => `${m.file}.xlsx`).join(', ')}). Write it with its file name, like <${label(matches[0])}/...>.`
     }
   }
+  return source
 }
 
 /** Placeholder for a configured workbook that cannot be read and has never been read successfully. */
@@ -420,7 +502,10 @@ export function composeFragmentSources(
     if (!rows) {
       const suffix = splitRowSuffix(key)
       if (suffix) {
-        rows = sheets.getRows(sheet, suffix.base)?.filter((row) => row.row === suffix.row) ?? null
+        const keyed = sheets.getRows(sheet, suffix.base)
+        rows = keyed?.filter((row) => row.row === suffix.row) ?? null
+        // Rows were inserted or sorted since: a key only one row has still names that row.
+        if (rows?.length === 0 && keyed?.length === 1) rows = keyed
         narrowed = suffix.row
       }
     }

@@ -54,6 +54,16 @@ export function resetSequentialCounters(): void {
   sequentialCounters.clear()
 }
 
+/** Copy of every walk's place, to undo what an abandoned roll advanced. */
+export function sequentialSnapshot(): Map<string, number> {
+  return new Map(sequentialCounters)
+}
+
+export function restoreSequential(snapshot: Map<string, number>): void {
+  sequentialCounters.clear()
+  for (const [path, index] of snapshot) sequentialCounters.set(path, index)
+}
+
 /** Next index of a `<*path>` walk over `length` entries. `peek` reads without advancing. */
 export function nextSequentialIndex(path: string, length: number, peek: boolean): number {
   const index = sequentialCounters.get(path) ?? 0

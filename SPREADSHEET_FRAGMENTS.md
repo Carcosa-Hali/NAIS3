@@ -382,6 +382,25 @@ Optional. One row per variable; the order of the rows is the order of the panel:
 
 None of the panel's labels, groups or entries are in the app: they all come from this sheet.
 
+## Scene recipes, row settings and chances
+
+A request can carry `scene` settings (`src/shared/scene-recipes.ts`), kept by the app and not in the workbook:
+
+- **Recipes** are weighted alternatives. One is chosen per image by its share, and all of its conditions must hold.
+  A condition names a variable, a column (`key` for column A, `#` for one exact row, nothing for the value itself),
+  `is` / `not`, and any number of values. A comma list in a cell matches when one of its items does.
+- A condition **narrows** a definition, while a pin replaces it. The definition still runs in its place, so
+  `row(<poses/*[spot~=any,${place.spot}]>)` keeps looking at the place. A roll that cannot meet the conditions is
+  thrown away and repeated. If a recipe can never be met, another one is used; when none can, the image fails and
+  names the recipe and the variable.
+- **`force`** replaces a definition where it stands, for values its own options do not include.
+- **`includeOff`** lets the variables with conditions pick rows whose weight is 0.
+- **Row settings** switch rows on or off or change their weight. They are kept under the row's key and text, so
+  inserting or sorting rows does not lose them. Changing a row's text does.
+- **`chances`** replace the percentage of `chance()` variables, for every image or for one recipe.
+
+Pins still win over recipes. `<Sheet/Key#12>` also finds its row again after it moved, if no other row has that key.
+
 ## Editor help
 
 In every prompt box:

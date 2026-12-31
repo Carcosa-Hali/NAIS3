@@ -33,6 +33,8 @@
  */
 
 import type { RolledVariable } from '../../shared/types'
+import { cellMatches, type RecipeCondition } from '../../shared/scene-recipes'
+import { entryMatches, narrowSource, RecipeConflict } from './scene'
 import {
   lookupAlternatives,
   nextSequentialIndex,
@@ -150,6 +152,14 @@ export interface RollOptions {
   collectOptions?: boolean
   /** Sheet rows already taken by row() / deal() in this roll; deal() skips them. Created by rollVariables. */
   taken?: Set<string>
+  /** Conditions of the scene recipe in use, by variable name (lower case). */
+  conditions?: ReadonlyMap<string, RecipeCondition[]>
+  /** Source used for variables with conditions when the recipe may pick switched-off rows. */
+  conditionSource?: FragmentSource
+  /** Percentages used instead of the workbook's for chance() variables, by name (lower case). */
+  chances?: ReadonlyMap<string, number>
+  /** Accept a `??` fallback that only the conditions made necessary. */
+  allowFallback?: boolean
 }
 
 /** Identity of a sheet row (or fragment line) for deal(): the same row reached by any key or pool. */
@@ -382,6 +392,9 @@ interface Evaluated {
   lock: string
   fields?: ReadonlyMap<string, string>
   options?: VariableOption[]
+  chance?: RolledVariable['chance']
+  /** The picked row's key (row() / deal()). */
+  key?: string
   kind?: RolledVariable['kind']
   sheet?: string
 }
@@ -434,7 +447,13 @@ function evaluate(name: string, expression: string, options: RollOptions): Evalu
   const args = call?.[2] ?? ''
 
   if (fn === 'random') {
-    const pool = expandPool(args, options, name)
+    let pool = expandPool(args, options, name)
+    const conditions = options.conditions?.get(name.toLowerCase())
+    if (conditions && pool.length > 0) {
+      // literal options; rows were already narrowed by the source
+      pool = pool.filter((item) => item.from || conditions.every((c) => cellMatches(item.text, c)))
+      if (pool.length === 0) throw new RecipeConflict(name)
+    }
     if (pool.length === 0) {
       fail(options.strict, `Variable "${name}": random() has no options.`)
       return { value: '', lock: '' }
@@ -464,6 +483,7 @@ function evaluate(name: string, expression: string, options: RollOptions): Evalu
       kind: fn,
       sheet: picked.entry.sheet ?? picked.path.split('/')[0],
       value: picked.entry.line,
+      ...(picked.entry.key !== undefined ? { key: picked.entry.key } : {}),
       lock: `row(${referenceLock(picked.path, picked.entry)})`,
       fields: picked.entry.fields ?? new Map(),
       ...(options.collectOptions
@@ -498,15 +518,22 @@ function evaluate(name: string, expression: string, options: RollOptions): Evalu
 
   if (fn === 'chance') {
     const parts = splitTopLevel(args, ',').map((part) => part.trim())
-    const percent = numberArgument(parts[0] ?? '', options, name)
+    const workbook = numberArgument(parts[0] ?? '', options, name)
+    const percent = options.chances?.get(name.toLowerCase()) ?? workbook
     const yes = parts[1] || 'yes'
     const no = parts.length > 2 ? parts[2] : 'no'
     if (percent === null) return { value: no, lock: no }
-    const value = options.rng() * 100 < percent ? yes : no
+    let value = options.rng() * 100 < percent ? yes : no
+    const conditions = options.conditions?.get(name.toLowerCase())
+    if (conditions) {
+      const allowed = [yes, no].filter((label) => conditions.every((c) => cellMatches(label, c)))
+      if (allowed.length === 1) value = allowed[0]
+    }
     return {
       kind: 'chance',
       value,
       lock: value,
+      chance: { percent, workbook: workbook ?? percent },
       ...(options.collectOptions
         ? { options: [yes, no].map((label) => ({ label, lock: label })) }
         : {})
@@ -528,6 +555,29 @@ function evaluate(name: string, expression: string, options: RollOptions): Evalu
 
   if (!expression) fail(options.strict, `Variable "${name}" has no value.`)
   return { kind: 'value', value: expression, lock: expression }
+}
+
+/** evaluate() under the recipe's conditions on this variable; throws RecipeConflict when they cannot hold. */
+function evaluateNarrowed(name: string, expression: string, options: RollOptions): Evaluated {
+  const conditions = options.conditions?.get(name.toLowerCase())
+  if (!conditions || conditions.length === 0) return evaluate(name, expression, options)
+  let emptied = false
+  const source = narrowSource(options.conditionSource ?? options.source, conditions, () => {
+    emptied = true
+  })
+  let result: Evaluated
+  try {
+    result = evaluate(name, expression, { ...options, source })
+  } catch (error) {
+    if (error instanceof RecipeConflict) throw error
+    // The conditions left nothing to pick (or everything left is taken). Other errors would fail without them too.
+    if (emptied || options.taken?.size) throw new RecipeConflict(name)
+    throw error
+  }
+  if (emptied && !options.allowFallback) throw new RecipeConflict(name)
+  const entry = { key: result.key, fields: result.fields }
+  if (!entryMatches(entry, result.value, conditions)) throw new RecipeConflict(name)
+  return result
 }
 
 function formatNumber(value: number): string {
@@ -673,7 +723,9 @@ export function rollVariables(
         throw error
       }
     }
-    const result = evaluate(name, prepared.trim(), options)
+    const result = isPinned
+      ? evaluate(name, prepared.trim(), options)
+      : evaluateNarrowed(name, prepared.trim(), options)
     const original = isPinned && options.collectOptions ? shadowed.get(id) : undefined
     if (original) {
       // Preview only: list what the overridden definition could take, without recording picks or failing.
@@ -709,6 +761,7 @@ export function rollVariables(
       lock: result.lock,
       ...(result.kind ? { kind: result.kind } : {}),
       ...(result.sheet ? { sheet: result.sheet } : {}),
+      ...(result.chance ? { chance: result.chance } : {}),
       ...(isPinned ? { pinned: true } : {}),
       ...(result.options && result.options.length > 0 ? { options: result.options } : {})
     })

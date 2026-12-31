@@ -1,6 +1,8 @@
 // 메인 프로세스와 렌더러가 공유하는 타입.
 // 규칙: 렌더러는 이 타입들로만 메인과 대화한다 (IPC 계약).
 
+import type { SceneSettings } from './scene-recipes'
+
 export interface CharacterPromptInput {
   prompt: string
   negativePrompt: string
@@ -89,6 +91,10 @@ export interface GenerationRequest {
   rolledVariables?: RolledVariable[]
   /** Variables pinned in the pin panel; they win over every definition of the same name. Not sent to NovelAI. */
   pinnedVariables?: { name: string; lock: string }[]
+  /** Scene recipes, row settings and chances of the scene desk. Applied (and removed) by preprocessing. */
+  scene?: SceneSettings
+  /** Name of the scene recipe this image was rolled from. */
+  rolledRecipe?: string
   /**
    * Style layer: text added to the main prompt and the main negative at generation time, kept apart from the
    * prompt boxes so applying a mode or a preset does not replace it. Merged (and removed) by preprocessing; the
@@ -532,7 +538,10 @@ export interface RolledVariable {
   options?: {
     label: string
     lock: string
-  }[] /** How the value was rolled: random(), row(), deal(), shuffle()/list(), chance(), calc() or a plain value. */
+  }[]
+  /** chance(): the percentage in use and the one the workbook gives. */
+  chance?: { percent: number; workbook: number }
+  /** How the value was rolled: random(), row(), deal(), shuffle()/list(), chance(), calc() or a plain value. */
   kind?: 'random' | 'row' | 'deal' | 'list' | 'chance' | 'calc' | 'value'
   /** row() / deal(): the sheet the picked row is on (as the reference names it). */
   sheet?: string
@@ -598,6 +607,20 @@ export interface PinPick {
 /** Sheets with their keys and columns (prompt editor completion). */
 export interface WorkbookOutline {
   sheets: { name: string; keys: string[]; columns: string[] }[]
+}
+
+/** One row for the weight editor, with the workbook's own weight. */
+export interface EditorRow {
+  /** Stable id (key + text) that row settings are kept under. */
+  id: string
+  key: string
+  row: number
+  weight: number
+  /** Weight 0 in the workbook. */
+  off: boolean
+  text: string
+  /** The columns asked for, by field name. */
+  fields: Record<string, string>
 }
 
 /** One column of a sheet with its distinct values (controls panel filters). */
@@ -682,6 +705,8 @@ export type RollPreviewResult =
       characters: { prompt: string; negativePrompt: string; center?: { x: number; y: number } }[]
       variables: RolledVariable[]
       picks: RollPick[]
+      /** Scene recipe that was rolled. */
+      recipe?: string
     }
   | { ok: false; error: string; variables: RolledVariable[]; picks: RollPick[] }
 
